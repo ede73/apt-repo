@@ -1,0 +1,210 @@
+name: Build & Publish APT Repository
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      diagrammer_version:
+        description: "Diagrammer version (without leading v)"
+        required: true
+        default: "0.1.0"
+      diagrammer_ref:
+        description: "Diagrammer git ref/tag to build"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "apt-pages"
+  cancel-in-progress: true
+
+env:
+  DIAGRAMMER_VERSION: ${{ inputs.diagrammer_version || '0.1.0' }}
+  DIAGRAMMER_REF: ${{ inputs.diagrammer_ref || 'v0.1.0' }}
+
+jobs:
+  build-cli-amd64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout diagrammer
+        uses: actions/checkout@v4
+        with:
+          repository: ede73/diagrammer
+          ref: ${{ env.DIAGRAMMER_REF }}
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build diagrammer-cli (amd64)
+        run: cargo build --release -p diagrammer-cli
+      - name: Package diagrammer-cli_amd64.deb
+        run: |
+          VER="${DIAGRAMMER_VERSION}"
+          PKG="diagrammer-cli_${VER}_amd64"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin"
+          cp target/release/diagrammer "$PKG/usr/bin/diagrammer"
+          chmod 755 "$PKG/usr/bin/diagrammer"
+          cat <<EOF > "$PKG/DEBIAN/control"
+          Package: diagrammer-cli
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Erkka Marjakangas <ede@iki.fi>
+          Homepage: https://github.com/ede73/diagrammer
+          Description: Pure-Rust multi-layout diagramming language CLI
+          EOF
+          dpkg-deb --build --root-owner-group "$PKG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-cli-amd64
+          path: "diagrammer-cli_*_amd64.deb"
+
+  build-cli-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout diagrammer
+        uses: actions/checkout@v4
+        with:
+          repository: ede73/diagrammer
+          ref: ${{ env.DIAGRAMMER_REF }}
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build diagrammer-cli (arm64 / Raspberry Pi 5)
+        run: cargo build --release -p diagrammer-cli
+      - name: Package diagrammer-cli_arm64.deb
+        run: |
+          VER="${DIAGRAMMER_VERSION}"
+          PKG="diagrammer-cli_${VER}_arm64"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin"
+          cp target/release/diagrammer "$PKG/usr/bin/diagrammer"
+          chmod 755 "$PKG/usr/bin/diagrammer"
+          cat <<EOF > "$PKG/DEBIAN/control"
+          Package: diagrammer-cli
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: arm64
+          Maintainer: Erkka Marjakangas <ede@iki.fi>
+          Homepage: https://github.com/ede73/diagrammer
+          Description: Pure-Rust multi-layout diagramming language CLI
+          EOF
+          dpkg-deb --build --root-owner-group "$PKG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-cli-arm64
+          path: "diagrammer-cli_*_arm64.deb"
+
+  build-web-and-meta:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download standalone offline WASM web app
+        run: |
+          VER="${DIAGRAMMER_VERSION}"
+          curl -fL "https://github.com/ede73/diagrammer/releases/download/v${VER}/diagrammer-web-${VER}.tar.gz" -o web.tar.gz
+          tar -xzf web.tar.gz
+      - name: Package diagrammer-web and diagrammer meta .deb
+        run: |
+          VER="${DIAGRAMMER_VERSION}"
+          # 1. diagrammer-web
+          WPKG="diagrammer-web_${VER}_all"
+          mkdir -p "$WPKG/DEBIAN" "$WPKG/usr/share/diagrammer-web" "$WPKG/usr/bin"
+          cp diagrammer.html "$WPKG/usr/share/diagrammer-web/diagrammer.html"
+          cat <<'EOF' > "$WPKG/usr/bin/diagrammer-web"
+          #!/usr/bin/env sh
+          set -eu
+          HTML="/usr/share/diagrammer-web/diagrammer.html"
+          if command -v xdg-open >/dev/null 2>&1; then
+            exec xdg-open "$HTML"
+          else
+            printf 'Open in your browser: file://%s\n' "$HTML"
+          fi
+          EOF
+          chmod 755 "$WPKG/usr/bin/diagrammer-web"
+          cat <<EOF > "$WPKG/DEBIAN/control"
+          Package: diagrammer-web
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: all
+          Maintainer: Erkka Marjakangas <ede@iki.fi>
+          Homepage: https://github.com/ede73/diagrammer
+          Description: Standalone offline Rust+WASM Diagrammer web app
+          EOF
+          dpkg-deb --build --root-owner-group "$WPKG"
+
+          # 2. diagrammer meta-package
+          MPKG="diagrammer_${VER}_all"
+          mkdir -p "$MPKG/DEBIAN" "$MPKG/usr/share/doc/diagrammer"
+          echo "Diagrammer suite (diagrammer-cli + diagrammer-web)." > "$MPKG/usr/share/doc/diagrammer/README"
+          cat <<EOF > "$MPKG/DEBIAN/control"
+          Package: diagrammer
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: all
+          Depends: diagrammer-cli (= ${VER}), diagrammer-web (= ${VER})
+          Maintainer: Erkka Marjakangas <ede@iki.fi>
+          Homepage: https://github.com/ede73/diagrammer
+          Description: Diagrammer suite (CLI + standalone offline WASM web app)
+          EOF
+          dpkg-deb --build --root-owner-group "$MPKG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-all
+          path: "diagrammer*.deb"
+
+  publish:
+    needs: [build-cli-amd64, build-cli-arm64, build-web-and-meta]
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dpkg-dev & apt-utils
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev apt-utils
+      - uses: actions/download-artifact@v4
+        with:
+          path: debs
+      - name: Assemble APT repository structure
+        run: |
+          mkdir -p _site/pool/main \
+                   _site/dists/stable/main/binary-amd64 \
+                   _site/dists/stable/main/binary-arm64
+          cp index.html setup.sh _site/
+          touch _site/.nojekyll
+          find debs -name "*.deb" -exec cp {} _site/pool/main/ \;
+
+          cd _site
+          dpkg-scanpackages --arch amd64 pool/main > dists/stable/main/binary-amd64/Packages
+          gzip -k -f dists/stable/main/binary-amd64/Packages
+          dpkg-scanpackages --arch arm64 pool/main > dists/stable/main/binary-arm64/Packages
+          gzip -k -f dists/stable/main/binary-arm64/Packages
+
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Origin="ede73" \
+            -o APT::FTPArchive::Release::Label="ede73" \
+            -o APT::FTPArchive::Release::Suite="stable" \
+            -o APT::FTPArchive::Release::Codename="stable" \
+            -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
+            -o APT::FTPArchive::Release::Components="main" \
+            release dists/stable > dists/stable/Release
+
+          if [ -n "${APT_GPG_PRIVATE_KEY:-}" ]; then
+            echo "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+            gpg --batch --yes --output ede73-archive-keyring.gpg --export
+            gpg --batch --yes --clearsign -o dists/stable/InRelease dists/stable/Release
+            gpg --batch --yes -abs -o dists/stable/Release.gpg dists/stable/Release
+          fi
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+      - id: deployment
+        uses: actions/deploy-pages@v4
