@@ -25,6 +25,7 @@ concurrency:
 
 env:
   DIAGRAMMER_VERSION: ${{ inputs.diagrammer_version || '0.1.0' }}
+  DEB_REVISION: "2"
   DIAGRAMMER_REF: ${{ inputs.diagrammer_ref || 'v0.1.0' }}
 
 jobs:
@@ -36,16 +37,20 @@ jobs:
         with:
           repository: ede73/diagrammer
           ref: ${{ env.DIAGRAMMER_REF }}
-      - name: Install Rust
+      - name: Install musl-tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Install Rust (x86_64-unknown-linux-musl)
         uses: dtolnay/rust-toolchain@stable
-      - name: Build diagrammer-cli (amd64)
-        run: cargo build --release -p diagrammer-cli
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Build static diagrammer-cli (amd64 musl)
+        run: cargo build --release -p diagrammer-cli --target x86_64-unknown-linux-musl
       - name: Package diagrammer-cli_amd64.deb
         run: |
-          VER="${DIAGRAMMER_VERSION}"
+          VER="${DIAGRAMMER_VERSION}-${DEB_REVISION}"
           PKG="diagrammer-cli_${VER}_amd64"
           mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin"
-          cp target/release/diagrammer "$PKG/usr/bin/diagrammer"
+          cp target/x86_64-unknown-linux-musl/release/diagrammer "$PKG/usr/bin/diagrammer"
           chmod 755 "$PKG/usr/bin/diagrammer"
           cat <<EOF > "$PKG/DEBIAN/control"
           Package: diagrammer-cli
@@ -55,7 +60,7 @@ jobs:
           Architecture: amd64
           Maintainer: Erkka Marjakangas <ede@iki.fi>
           Homepage: https://github.com/ede73/diagrammer
-          Description: Pure-Rust multi-layout diagramming language CLI
+          Description: Pure-Rust multi-layout diagramming language CLI (static binary)
           EOF
           dpkg-deb --build --root-owner-group "$PKG"
       - uses: actions/upload-artifact@v4
@@ -71,16 +76,20 @@ jobs:
         with:
           repository: ede73/diagrammer
           ref: ${{ env.DIAGRAMMER_REF }}
-      - name: Install Rust
+      - name: Install musl-tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Install Rust (aarch64-unknown-linux-musl)
         uses: dtolnay/rust-toolchain@stable
-      - name: Build diagrammer-cli (arm64 / Raspberry Pi 5)
-        run: cargo build --release -p diagrammer-cli
+        with:
+          targets: aarch64-unknown-linux-musl
+      - name: Build static diagrammer-cli (arm64 musl / Raspberry Pi 5)
+        run: cargo build --release -p diagrammer-cli --target aarch64-unknown-linux-musl
       - name: Package diagrammer-cli_arm64.deb
         run: |
-          VER="${DIAGRAMMER_VERSION}"
+          VER="${DIAGRAMMER_VERSION}-${DEB_REVISION}"
           PKG="diagrammer-cli_${VER}_arm64"
           mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin"
-          cp target/release/diagrammer "$PKG/usr/bin/diagrammer"
+          cp target/aarch64-unknown-linux-musl/release/diagrammer "$PKG/usr/bin/diagrammer"
           chmod 755 "$PKG/usr/bin/diagrammer"
           cat <<EOF > "$PKG/DEBIAN/control"
           Package: diagrammer-cli
@@ -90,7 +99,7 @@ jobs:
           Architecture: arm64
           Maintainer: Erkka Marjakangas <ede@iki.fi>
           Homepage: https://github.com/ede73/diagrammer
-          Description: Pure-Rust multi-layout diagramming language CLI
+          Description: Pure-Rust multi-layout diagramming language CLI (static binary)
           EOF
           dpkg-deb --build --root-owner-group "$PKG"
       - uses: actions/upload-artifact@v4
@@ -108,7 +117,7 @@ jobs:
           tar -xzf web.tar.gz
       - name: Package diagrammer-web and diagrammer meta .deb
         run: |
-          VER="${DIAGRAMMER_VERSION}"
+          VER="${DIAGRAMMER_VERSION}-${DEB_REVISION}"
           # 1. diagrammer-web
           WPKG="diagrammer-web_${VER}_all"
           mkdir -p "$WPKG/DEBIAN" "$WPKG/usr/share/diagrammer-web" "$WPKG/usr/bin"
