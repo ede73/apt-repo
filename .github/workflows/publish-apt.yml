@@ -175,7 +175,7 @@ jobs:
           mkdir -p _site/pool/main \
                    _site/dists/stable/main/binary-amd64 \
                    _site/dists/stable/main/binary-arm64
-          cp index.html setup.sh _site/
+          cp index.html _site/
           touch _site/.nojekyll
           find debs -name "*.deb" -exec cp {} _site/pool/main/ \;
 
@@ -208,3 +208,4 @@ jobs:
           path: "_site"
       - id: deployment
         uses: actions/deploy-pages@v4
+
